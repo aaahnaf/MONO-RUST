@@ -701,45 +701,6 @@ impl<A: App> ApplicationHandler<HostEvent> for Host<A> {
                     }
                 }
             }
-            WindowEvent::MouseWheel { .. } => "scroll",
-            WindowEvent::CursorMoved { .. } => "move",
-            _ => "input",
-        };
-        match ev {
-            WindowEvent::CloseRequested => {
-                if self.app.close_requested(&mut self.ctx) {
-                    el.exit();
-                    return;
-                }
-            }
-            WindowEvent::RedrawRequested => {
-                self.redraw = false;
-                self.frame();
-                dirty = false;
-            }
-            WindowEvent::CursorMoved { position, .. } => {
-                let p = position.to_logical::<f32>(ppp);
-                self.events.push(Event::PointerMoved(vec2(p.x, p.y)));
-            }
-            WindowEvent::CursorLeft { .. } => self.events.push(Event::PointerLeft),
-            WindowEvent::MouseInput { state, button, .. } => match (state, button) {
-                (ElementState::Pressed, MouseButton::Left) => self.events.push(Event::PointerDown),
-                (ElementState::Released, MouseButton::Left) => self.events.push(Event::PointerUp),
-                (ElementState::Pressed, MouseButton::Right) => self.events.push(Event::SecondaryDown),
-                _ => dirty = false,
-            },
-            WindowEvent::Touch(t) => {
-                let p = t.location.to_logical::<f32>(ppp);
-                self.events.push(Event::PointerMoved(vec2(p.x, p.y)));
-                match t.phase {
-                    winit::event::TouchPhase::Started => self.events.push(Event::PointerDown),
-                    winit::event::TouchPhase::Moved => {}
-                    _ => {
-                        self.events.push(Event::PointerUp);
-                        self.events.push(Event::PointerLeft);
-                    }
-                }
-            }
             WindowEvent::MouseWheel { delta, .. } => {
                 let d = match delta {
                     MouseScrollDelta::LineDelta(x, y) => vec2(x, y) * 56.0,
