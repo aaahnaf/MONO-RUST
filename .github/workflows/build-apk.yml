@@ -34,9 +34,8 @@ jobs:
 
       - name: Create signing key
         run: |
-          mkdir -p ~/.android
-          rm -f ~/.android/debug.keystore
-          keytool -genkey -v -keystore ~/.android/debug.keystore -storepass android -alias androiddebugkey \
+          rm -f debug.keystore
+          keytool -genkey -v -keystore debug.keystore -storepass android -alias androiddebugkey \
             -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Mono,O=Mono,C=US"
 
       - name: Build APK
