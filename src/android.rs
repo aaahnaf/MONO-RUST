@@ -16,7 +16,8 @@ fn permission(env: &mut JNIEnv) -> jni::errors::Result<String> {
 
 pub fn has_permission() -> bool {
     with_env(|env, act| {
-        let name = env.new_string(permission(env)?)?;
+        let perm = permission(env)?;
+        let name = env.new_string(perm)?;
         let r = env.call_method(act, "checkSelfPermission", "(Ljava/lang/String;)I", &[JValue::Object(&name)])?.i()?;
         Ok(r == 0)
     })
@@ -25,7 +26,8 @@ pub fn has_permission() -> bool {
 
 pub fn request_permission() {
     with_env(|env, act| {
-        let name = env.new_string(permission(env)?)?;
+        let perm = permission(env)?;
+        let name = env.new_string(perm)?;
         let arr = env.new_object_array(1, "java/lang/String", &name)?;
         env.call_method(act, "requestPermissions", "([Ljava/lang/String;I)V", &[JValue::Object(&arr), JValue::Int(7)])?;
         Ok(())
