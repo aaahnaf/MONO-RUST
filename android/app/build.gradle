@@ -1,0 +1,37 @@
+plugins {
+    id 'com.android.application'
+}
+
+base {
+    archivesName = 'Mono'
+}
+
+android {
+    namespace 'com.mono.player'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'com.mono.player'
+        minSdk 26
+        targetSdk 33
+        versionCode 1
+        versionName '1.0'
+        ndk { abiFilters 'arm64-v8a' }
+    }
+
+    signingConfigs {
+        release {
+            storeFile file("${System.getProperty('user.home')}/.android/debug.keystore")
+            storePassword 'android'
+            keyAlias 'androiddebugkey'
+            keyPassword 'android'
+        }
+    }
+
+    buildTypes {
+        release {
+            signingConfig signingConfigs.release
+            minifyEnabled false
+        }
+    }
+}

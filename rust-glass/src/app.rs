@@ -253,7 +253,10 @@ struct Host<A: App> {
     live: Option<Live>,
     proxy: EventLoopProxy<HostEvent>,
     events: Vec<Event>,
-    touch: [f32; 5],
+    /// Finger state: start x,y, last x,y, scrolling, last time, velocity x,y.
+    touch: [f32; 8],
+    fling: [f32; 2],
+    fling_at: Instant,
     start: Instant,
     last: Instant,
     info: FrameInfo,
@@ -299,7 +302,9 @@ fn run_loop(el: EventLoop<HostEvent>, options: Options, app: impl App + 'static)
         live: None,
         proxy: el.create_proxy(),
         events: Vec::new(),
-        touch: [0.0; 5],
+        touch: [0.0; 8],
+        fling: [0.0; 2],
+        fling_at: Instant::now(),
         start,
         last: Instant::now(),
         info: FrameInfo::default(),
@@ -670,31 +675,40 @@ impl<A: App> ApplicationHandler<HostEvent> for Host<A> {
             },
             WindowEvent::Touch(t) => {
                 let p = t.location.to_logical::<f32>(ppp);
+                let now = self.start.elapsed().as_secs_f32();
                 match t.phase {
                     winit::event::TouchPhase::Started => {
-                        self.touch = [p.x, p.y, p.x, p.y, 0.0];
+                        self.fling = [0.0; 2];
+                        self.touch = [p.x, p.y, p.x, p.y, 0.0, now, 0.0, 0.0];
                         self.events.push(Event::PointerMoved(vec2(p.x, p.y)));
                         self.events.push(Event::PointerDown);
                     }
                     winit::event::TouchPhase::Moved => {
-                        let k = &mut self.touch;
                         let over = self.ctx.scroll_target.iter().any(|t| t.is_some());
+                        let k = &mut self.touch;
                         if k[4] == 0.0 && over && ((p.x - k[0]).powi(2) + (p.y - k[1]).powi(2)).sqrt() > 12.0 {
                             // A finger drag over a scroll area scrolls it and cancels the tap.
                             k[4] = 1.0;
                             self.events.push(Event::PointerMoved(vec2(-10000.0, -10000.0)));
                         }
                         if k[4] == 1.0 {
+                            let dt = (now - k[5]).max(0.001);
                             self.events.push(Event::Scroll(vec2(p.x - k[2], p.y - k[3])));
+                            k[6] = k[6] * 0.6 + (p.x - k[2]) / dt * 0.4;
+                            k[7] = k[7] * 0.6 + (p.y - k[3]) / dt * 0.4;
                         } else {
                             self.events.push(Event::PointerMoved(vec2(p.x, p.y)));
                         }
                         k[2] = p.x;
                         k[3] = p.y;
+                        k[5] = now;
                     }
                     _ => {
                         if self.touch[4] == 0.0 {
                             self.events.push(Event::PointerMoved(vec2(p.x, p.y)));
+                        } else if now - self.touch[5] < 0.1 {
+                            self.fling = [self.touch[6], self.touch[7]];
+                            self.fling_at = Instant::now();
                         }
                         self.events.push(Event::PointerUp);
                         self.events.push(Event::PointerLeft);
@@ -767,6 +781,17 @@ impl<A: App> ApplicationHandler<HostEvent> for Host<A> {
         self.run_commands(el);
         let Some(live) = &mut self.live else { return };
         let now = Instant::now();
+        // Momentum after a finger flick.
+        if self.fling[0].abs() + self.fling[1].abs() > 40.0 {
+            let dt = now.duration_since(self.fling_at).as_secs_f32().min(0.05);
+            self.fling_at = now;
+            self.events.push(Event::Scroll(vec2(self.fling[0] * dt, self.fling[1] * dt)));
+            let k = (-3.2 * dt).exp();
+            self.fling = [self.fling[0] * k, self.fling[1] * k];
+            self.redraw = true;
+        } else {
+            self.fling = [0.0; 2];
+        }
         if self.wake_at.is_some_and(|at| at <= now) {
             self.wake_at = None;
             self.redraw = true;
