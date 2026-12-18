@@ -10,8 +10,7 @@ crate-type = ["cdylib"]
 
 [dependencies]
 rust-glass = { path = "rust-glass" }
-winit = { version = "0.30.13", features = ["android-native-activity"] }
-rodio = { version = "0.20", default-features = false, features = ["symphonia-all"] }
+winit = { version = "0.30.13", features = ["android-native-activity"] }odio = { version = "0.20", default-features = false, features = ["symphonia-all"] }
 lofty = "0.22"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 
@@ -24,3 +23,7 @@ ndk-context = "0.1"
 lto = "thin"
 codegen-units = 4
 opt-level = 3
+
+[package.metadata.android.signing.release]
+path = "debug.keystore"
+keystore_password = "android"
