@@ -24,6 +24,7 @@ jobs:
         run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+            "platforms;android-30" \
             "platforms;android-33" \
             "build-tools;33.0.2"
 
