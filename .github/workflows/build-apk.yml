@@ -20,29 +20,22 @@ jobs:
           distribution: temurin
           java-version: 17
 
-      - name: Install Android SDK platform and build tools
-        run: |
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
-            "platforms;android-30" \
-            "platforms;android-33" \
-            "build-tools;33.0.2"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.10.2
 
       - uses: Swatinem/rust-cache@v2
 
-      - name: Install cargo-apk
-        run: cargo install cargo-apk --locked
+      - name: Install cargo-ndk
+        run: cargo install cargo-ndk --locked
 
-      - name: Create signing key
-        run: |
-          rm -f debug.keystore
-          keytool -genkey -v -keystore debug.keystore -storepass android -alias androiddebugkey \
-            -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Mono,O=Mono,C=US"
+      - name: Build native library
+        run: cargo ndk -t arm64-v8a --platform 26 -o android/app/src/main/jniLibs build --release
 
       - name: Build APK
-        run: cargo apk build --release
+        run: gradle -p android assembleRelease
 
       - uses: actions/upload-artifact@v4
         with:
           name: Mono-APK
-          path: target/release/apk/*.apk
+          path: android/app/build/outputs/apk/release/*.apk
