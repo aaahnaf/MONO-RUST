@@ -5,9 +5,15 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
+import android.content.BroadcastReceiver;
+import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.pm.ServiceInfo;
 import android.graphics.drawable.Icon;
+import android.media.AudioAttributes;
+import android.media.AudioFocusRequest;
+import android.media.AudioManager;
 import android.media.MediaMetadata;
 import android.media.session.MediaSession;
 import android.media.session.PlaybackState;
@@ -41,6 +47,18 @@ public class PlayerService extends Service {
     private boolean foreground;
     private long pos;
     private long dur;
+    private AudioManager audio;
+    private AudioFocusRequest focus;
+    private boolean hasFocus;
+    private boolean resumeOnFocus;
+
+    /** Headphones unplugged: pause instead of playing out loud. */
+    private final BroadcastReceiver noisy = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context c, Intent i) {
+            cmd(2, 0);
+        }
+    };
 
     private static void cmd(int code, long arg) {
         try {
@@ -83,6 +101,31 @@ public class PlayerService extends Service {
             @Override public void onSeekTo(long p) { cmd(5, p); }
         });
         session.setActive(true);
+        audio = (AudioManager) getSystemService(AUDIO_SERVICE);
+        focus = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+                .setAudioAttributes(new AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                        .build())
+                .setOnAudioFocusChangeListener(new AudioManager.OnAudioFocusChangeListener() {
+                    @Override
+                    public void onAudioFocusChange(int change) {
+                        if (change == AudioManager.AUDIOFOCUS_LOSS) {
+                            hasFocus = false;
+                            resumeOnFocus = false;
+                            cmd(2, 0);
+                        } else if (change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) {
+                            // A call or voice message: pause now, resume afterwards.
+                            resumeOnFocus = playing;
+                            cmd(2, 0);
+                        } else if (change == AudioManager.AUDIOFOCUS_GAIN && resumeOnFocus) {
+                            resumeOnFocus = false;
+                            cmd(1, 0);
+                        }
+                    }
+                })
+                .build();
+        registerReceiver(noisy, new IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY));
         enterForeground();
     }
 
@@ -107,6 +150,8 @@ public class PlayerService extends Service {
     @Override
     public void onDestroy() {
         instance = null;
+        unregisterReceiver(noisy);
+        audio.abandonAudioFocusRequest(focus);
         if (session != null) session.release();
         super.onDestroy();
     }
@@ -117,6 +162,9 @@ public class PlayerService extends Service {
         playing = p;
         pos = position;
         dur = duration;
+        if (playing && !hasFocus) {
+            hasFocus = audio.requestAudioFocus(focus) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
+        }
         session.setMetadata(new MediaMetadata.Builder()
                 .putString(MediaMetadata.METADATA_KEY_TITLE, title)
                 .putString(MediaMetadata.METADATA_KEY_ARTIST, artist)

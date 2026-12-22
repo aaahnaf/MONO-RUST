@@ -50,7 +50,12 @@ pub struct Gpu {
 impl Gpu {
     pub fn instance() -> wgpu::Instance {
         let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
-        desc.backends = wgpu::Backends::PRIMARY;
+        desc.backends = if cfg!(target_os = "android") {
+            // Vulkan first, OpenGL ES for phones without a usable Vulkan driver.
+            wgpu::Backends::VULKAN | wgpu::Backends::GL
+        } else {
+            wgpu::Backends::PRIMARY
+        };
         if cfg!(not(debug_assertions)) {
             desc.flags = wgpu::InstanceFlags::empty();
         }
@@ -73,14 +78,29 @@ impl Gpu {
         }))
         .map_err(|e| format!("no graphics adapter: {e}"))?;
         let features = adapter.features() & wgpu::Features::TIMESTAMP_QUERY;
-        let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
-            label: Some("rust-glass"),
-            required_features: features,
-            required_limits: wgpu::Limits::default().using_resolution(adapter.limits()),
-            memory_hints: wgpu::MemoryHints::MemoryUsage,
-            ..Default::default()
-        }))
-        .map_err(|e| format!("no graphics device: {e}"))?;
+        // Phones often report lower limits than desktop defaults, so fall back step by step.
+        let mut failure = String::new();
+        let mut made = None;
+        for limits in [
+            wgpu::Limits::default().using_resolution(adapter.limits()),
+            wgpu::Limits::downlevel_defaults().using_resolution(adapter.limits()),
+            adapter.limits(),
+        ] {
+            match pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+                label: Some("rust-glass"),
+                required_features: features,
+                required_limits: limits,
+                memory_hints: wgpu::MemoryHints::MemoryUsage,
+                ..Default::default()
+            })) {
+                Ok(d) => {
+                    made = Some(d);
+                    break;
+                }
+                Err(e) => failure = e.to_string(),
+            }
+        }
+        let (device, queue) = made.ok_or_else(|| format!("no graphics device: {failure}"))?;
         Ok(Self { instance, adapter, device, queue })
     }
 

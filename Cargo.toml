@@ -24,7 +24,3 @@ ndk-context = "0.1"
 lto = "thin"
 codegen-units = 4
 opt-level = 3
-
-[package.metadata.android.signing.release]
-path = "debug.keystore"
-keystore_password = "android"

@@ -54,6 +54,7 @@ struct Mono {
     drag: Option<f32>,
     playlists: Vec<(String, Vec<String>)>,
     newname: String,
+    crash: Option<String>,
 }
 
 fn clock(s: f32) -> String {
@@ -61,8 +62,17 @@ fn clock(s: f32) -> String {
     format!("{}:{:02}", s / 60, s % 60)
 }
 
+/// Shortens long names so a row never runs over its neighbours.
+fn clip(s: &str, max: usize) -> String {
+    if s.chars().count() <= max { s.to_string() } else { format!("{}…", s.chars().take(max - 1).collect::<String>().trim_end()) }
+}
+
 fn pl_file() -> PathBuf {
     DATA_DIR.get().cloned().unwrap_or_else(|| PathBuf::from(".")).join("playlists.txt")
+}
+
+fn crash_file() -> PathBuf {
+    DATA_DIR.get().cloned().unwrap_or_else(|| PathBuf::from(".")).join("crash.txt")
 }
 
 fn load_playlists() -> Vec<(String, Vec<String>)> {
@@ -83,7 +93,7 @@ fn art_key(t: &Track) -> String {
 
 impl Mono {
     fn new() -> Self {
-        Self { playlists: load_playlists(), ..Self::default() }
+        Self { playlists: load_playlists(), crash: std::fs::read_to_string(crash_file()).ok(), ..Self::default() }
     }
 
     fn save(&self) {
@@ -180,7 +190,7 @@ impl Mono {
 
     fn song(&self, i: usize, remove: bool) -> Item {
         let t = &self.tracks[i];
-        Item { label: format!("{}  ·  {}", t.title, t.artist), act: Act::Song(i), art: Some(i), remove }
+        Item { label: format!("{}  ·  {}", clip(&t.title, 22), clip(&t.artist, 12)), act: Act::Song(i), art: Some(i), remove }
     }
 
     fn items(&self) -> Vec<Item> {
@@ -192,7 +202,7 @@ impl Mono {
                 .playlists
                 .iter()
                 .enumerate()
-                .map(|(i, p)| Item { label: format!("{}  ·  {}", p.0, p.1.len()), act: Act::Add(i), art: first(&p.1), remove: false })
+                .map(|(i, p)| Item { label: format!("{}  ·  {}", clip(&p.0, 28), p.1.len()), act: Act::Add(i), art: first(&p.1), remove: false })
                 .collect();
         }
         if let Some((kind, key)) = &self.filter {
@@ -218,7 +228,7 @@ impl Mono {
                 .iter()
                 .enumerate()
                 .filter(|(_, p)| q.is_empty() || p.0.to_lowercase().contains(&q))
-                .map(|(i, p)| Item { label: format!("{}  ·  {}", p.0, p.1.len()), act: Act::List(i), art: first(&p.1), remove: false })
+                .map(|(i, p)| Item { label: format!("{}  ·  {}", clip(&p.0, 28), p.1.len()), act: Act::List(i), art: first(&p.1), remove: false })
                 .collect(),
             tab => {
                 let mut m: BTreeMap<String, (usize, usize)> = BTreeMap::new();
@@ -230,7 +240,7 @@ impl Mono {
                 }
                 m.into_iter()
                     .map(|(k, (n, i))| Item {
-                        label: format!("{k}  ·  {n}"),
+                        label: format!("{}  ·  {n}", clip(&k, 28)),
                         act: if tab == 1 { Act::Album(k) } else { Act::Artist(k) },
                         art: Some(i),
                         remove: false,
@@ -251,7 +261,7 @@ impl Mono {
             }
             ui.caption(&format!("{:02} / {:02}", if sh.qlen == 0 { 0 } else { sh.qp + 1 }, sh.qlen));
         });
-        ui.space((ui.available_height() - 360.0).max(0.0));
+        ui.space((ui.available_height() - 400.0).max(0.0));
 
         let Some(t) = &sh.cur else {
             ui.heading("Mono");
@@ -283,7 +293,7 @@ impl Mono {
             }
             return;
         };
-        ui.heading(&t.title);
+        ui.heading(&clip(&t.title, 60));
         ui.secondary(&t.artist);
         ui.caption(&t.album);
         if !sh.msg.is_empty() {
@@ -354,22 +364,20 @@ impl Mono {
             self.filter = None;
         }
         if self.pick || (self.tab == 3 && self.filter.is_none()) {
-            ui.horizontal(|ui| {
-                ui.text_edit(&mut self.newname, "New playlist");
-                if ui.button("Create").clicked() && !self.newname.trim().is_empty() {
-                    let mut songs = Vec::new();
-                    if let (true, Some(t)) = (self.pick, &sh.cur) {
-                        songs.push(t.path.to_string_lossy().into_owned());
-                    }
-                    self.playlists.push((self.newname.trim().to_string(), songs));
-                    self.newname.clear();
-                    self.save();
-                    if self.pick {
-                        self.pick = false;
-                        self.lib = false;
-                    }
+            ui.text_edit(&mut self.newname, "New playlist name");
+            if ui.prominent_button("Create playlist").clicked() && !self.newname.trim().is_empty() {
+                let mut songs = Vec::new();
+                if let (true, Some(t)) = (self.pick, &sh.cur) {
+                    songs.push(t.path.to_string_lossy().into_owned());
                 }
-            });
+                self.playlists.push((self.newname.trim().to_string(), songs));
+                self.newname.clear();
+                self.save();
+                if self.pick {
+                    self.pick = false;
+                    self.lib = false;
+                }
+            }
         } else {
             ui.search_field(&mut self.query, "Search songs, albums, artists");
         }
@@ -450,7 +458,7 @@ impl Mono {
 impl App for Mono {
     fn setup(&mut self, ctx: &mut Context) {
         ctx.theme.dark = true;
-        ctx.theme.accent = Color::WHITE;
+        ctx.theme.accent = Color::gray(0.36);
         ctx.theme.title_size = 30.0;
         ctx.theme.body_size = 15.0;
         // Images belong to the surface, which Android rebuilds after the app was in the background.
@@ -461,6 +469,35 @@ impl App for Mono {
     }
 
     fn update(&mut self, ctx: &mut Context, _: &FrameInfo) {
+        if self.crash.is_none() {
+            let ok = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.frame(ctx))).is_ok();
+            if ok {
+                return;
+            }
+            self.crash = Some(std::fs::read_to_string(crash_file()).unwrap_or_else(|_| "Unknown error".into()));
+        }
+        // Show the error instead of closing, so it can be reported.
+        let s = ctx.screen;
+        ctx.background().fill(s.expand(64.0), 0.0, Color::BLACK);
+        let sheet = Rect { min: vec2(s.min.x + 16.0, s.min.y + 48.0), max: vec2(s.max.x - 16.0, s.max.y - 24.0) };
+        let text = self.crash.clone().unwrap_or_default();
+        let mut dismiss = false;
+        Panel::new("crash", sheet).padding(18.0).show(ctx, |ui| {
+            ui.heading("Mono hit an error");
+            ui.secondary("Please send a screenshot of this.");
+            ui.caption(&text);
+            dismiss = ui.prominent_button("Dismiss").clicked();
+        });
+        if dismiss {
+            let _ = std::fs::remove_file(crash_file());
+            self.crash = None;
+            self.lib = false;
+        }
+    }
+}
+
+impl Mono {
+    fn frame(&mut self, ctx: &mut Context) {
         let sh = engine::get().snap();
         self.tick(ctx, &sh);
         let s = ctx.screen;
@@ -481,9 +518,15 @@ impl App for Mono {
 #[cfg(target_os = "android")]
 #[unsafe(no_mangle)]
 pub fn android_main(app: winit::platform::android::activity::AndroidApp) {
+    android::set_activity(app.activity_as_ptr());
     if let Some(p) = app.internal_data_path() {
         let _ = DATA_DIR.set(p);
     }
+    std::panic::set_hook(Box::new(|info| {
+        let _ = std::fs::write(crash_file(), info.to_string());
+    }));
     let options = Options { title: "Mono".into(), ..Options::default() };
-    let _ = rust_glass::run_android(options, Mono::new(), app);
+    if let Err(e) = rust_glass::run_android(options, Mono::new(), app) {
+        let _ = std::fs::write(crash_file(), format!("Startup error: {e}"));
+    }
 }

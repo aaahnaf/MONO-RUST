@@ -1,13 +1,29 @@
 //! Android glue: permissions, lock-screen/notification updates and remote commands.
 #[cfg(target_os = "android")]
 use jni::{JNIEnv, JavaVM, objects::{JObject, JValue}};
+#[cfg(target_os = "android")]
+use std::sync::atomic::{AtomicPtr, Ordering};
+
+/// The Activity. `ndk_context` only holds the Application, which cannot ask for
+/// permissions and does not have our `mediaUpdate` method.
+#[cfg(target_os = "android")]
+static ACTIVITY: AtomicPtr<std::ffi::c_void> = AtomicPtr::new(std::ptr::null_mut());
+
+#[cfg(target_os = "android")]
+pub fn set_activity(ptr: *mut std::ffi::c_void) {
+    ACTIVITY.store(ptr, Ordering::SeqCst);
+}
 
 #[cfg(target_os = "android")]
 fn with_env<R>(f: impl FnOnce(&mut JNIEnv, &JObject) -> jni::errors::Result<R>) -> Option<R> {
     let c = ndk_context::android_context();
     let vm = unsafe { JavaVM::from_raw(c.vm().cast()) }.ok()?;
     let mut env = vm.attach_current_thread().ok()?;
-    let activity = unsafe { JObject::from_raw(c.context().cast()) };
+    let ptr = ACTIVITY.load(Ordering::SeqCst);
+    if ptr.is_null() {
+        return None;
+    }
+    let activity = unsafe { JObject::from_raw(ptr.cast()) };
     let r = f(&mut env, &activity);
     if r.is_err() {
         let _ = env.exception_clear();

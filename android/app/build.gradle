@@ -21,9 +21,9 @@ android {
 
     signingConfigs {
         release {
-            storeFile file("${System.getProperty('user.home')}/.android/debug.keystore")
+            storeFile rootProject.file('sideload.keystore')
             storePassword 'android'
-            keyAlias 'androiddebugkey'
+            keyAlias 'mono'
             keyPassword 'android'
         }
     }

@@ -257,6 +257,11 @@ impl TextEngine {
     pub fn new() -> Self {
         let mut db = fontdb::Database::new();
         db.load_system_fonts();
+        // fontdb finds no system fonts on Android, and shaping text with none panics.
+        #[cfg(target_os = "android")]
+        for dir in ["/system/fonts", "/system/font", "/product/fonts", "/system/product/fonts", "/data/fonts"] {
+            db.load_fonts_dir(dir);
+        }
         let has =
             |db: &fontdb::Database, name: &str| db.faces().any(|f| f.families.iter().any(|x| x.0 == name));
         let pick =
@@ -266,6 +271,7 @@ impl TextEngine {
             &db,
             &[
                 "SF Pro Text",
+                "Roboto",
                 ".SF NS",
                 "Inter",
                 "Segoe UI Variable",
@@ -282,6 +288,16 @@ impl TextEngine {
             &["SF Mono", "Cascadia Mono", "Consolas", "JetBrains Mono", "Menlo", "DejaVu Sans Mono"],
         )
         .unwrap_or_else(|| "monospace".into());
+        #[cfg(target_os = "android")]
+        {
+            // Make the generic families resolve even on phones with unusual font sets.
+            let any = db.faces().next().and_then(|f| f.families.first().map(|x| x.0.clone()));
+            let generic = if has(&db, &sans) { Some(sans.clone()) } else { any };
+            if let Some(name) = generic {
+                db.set_sans_serif_family(name.clone());
+                db.set_monospace_family(name);
+            }
+        }
         let mut fonts = FontSystem::new_with_locale_and_db("en-US".into(), db);
         let buffer = Buffer::new(&mut fonts, Metrics::new(16.0, 20.0));
         Self {
